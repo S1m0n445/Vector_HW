@@ -75,7 +75,40 @@ int main(){
     snd.print();
     std::cout << &snd[0] << "\n";
 
-    std::cout << "===============================================" << std::endl;
+    Vector<int> e4;
+    e4.print();
+    std::cout << "e4 size = " << e4.size() << " " << "e4 capacity = " << e4.capacity() << "\n";
+    std::cout << e4.empty() << "\n";
+    std::cout << (e4.empty() ? "empty" : "not empty");
+    std::cout << "\n";
+    Vector<double> ed(3);
+    ed.print();
+    ed.resize(5, 6.7);
+    ed.print();
+    ed.push_back(2);
+    ed.push_back(10);
+    ed.print();
+    ed.pop_back();
+    ed.print();
+    Vector<double> ind{6.7, 4.0, 10.0};
+    ind.print();
+    ind[0] = 7.6;
+    ind.at(1) = 6.7;
+    ind.print();
+    //std::cout << ind.at(10) << "\n";
+    Vector<double> ft{1.2, 3.4, 5.6};
+    Vector<double> sd{1, 2, 3, 4, 5};
+    std::cout << " First: ";
+    ft.print();
+    std::cout << "Second: ";
+    sd.print();
+    ft.swap(sd);
+    std::cout << " First: ";
+    ft.print();
+    std::cout << "Second: ";
+    sd.print();
 
+    std::cout << "===============================================" << std::endl;
+    
     return 0;
 }

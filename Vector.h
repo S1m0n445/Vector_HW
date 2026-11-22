@@ -6,6 +6,7 @@
 #include <new>
 #include <stdexcept>
 #include <utility>
+#include <iostream>
 
 template <typename T>
 struct VectorBase
