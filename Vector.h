@@ -9,361 +9,309 @@
 #include <iostream>
 
 template <typename T>
-struct VectorBase
-{
-    T* data_;
-    std::size_t capacity_;
-
-    explicit VectorBase(std::size_t capacity = 0)
-        : data_(capacity ? std::allocator<T>().allocate(capacity) : nullptr),
-          capacity_(capacity) {}
-
-    ~VectorBase()
-    {
-        if (data_)
-        {
-            std::allocator<T>().deallocate(data_, capacity_);
-        }
-    }
-
-    VectorBase(const VectorBase&) = delete;
-    VectorBase& operator=(const VectorBase&) = delete;
-
-    void swap(VectorBase& other) noexcept
-    {
-        std::swap(data_, other.data_);
-        std::swap(capacity_, other.capacity_);
-    }
-};
-
-template <typename T>
 class Vector
 {
 private:
-    VectorBase<T> base_;
+    std::allocator<T> alloc_;
+    T* data_;
     std::size_t size_;
+    std::size_t capacity_;
 
-    T* data() noexcept { return base_.data_; }
-    const T* data() const noexcept { return base_.data_; }
-    void destroy_elements() noexcept;
+    T* data() noexcept { return data_; }
+    const T* data() const noexcept { return data_; }
+
+    void destroy_elements() noexcept
+    {
+        for (std::size_t i = size_; i > 0; --i)
+        {
+            std::allocator_traits<std::allocator<T>>::destroy(alloc_, data_ + i - 1);
+        }
+        size_ = 0;
+    }
+
+    void free_memory() noexcept
+    {
+        destroy_elements();
+        if (data_)
+        {
+            std::allocator_traits<std::allocator<T>>::deallocate(alloc_, data_, capacity_);
+            data_ = nullptr;
+            capacity_ = 0;
+        }
+    }
 
 public:
-    using value_type = T;
+    Vector() noexcept
+        : alloc_(), data_(nullptr), size_(0), capacity_(0) {}
 
-    Vector() noexcept;
-    explicit Vector(std::size_t size, const T& value = T());
-    Vector(std::initializer_list<T> list);
-    Vector(const Vector& other);
-    Vector(Vector&& other) noexcept;
-    Vector& operator=(const Vector& other);
-    Vector& operator=(Vector&& other) noexcept;
-    ~Vector();
+    explicit Vector(std::size_t size, const T& value = T())
+        : alloc_(), data_(nullptr), size_(0), capacity_(size)
+    {
+        if (capacity_ > 0)
+        {
+            data_ = std::allocator_traits<std::allocator<T>>::allocate(alloc_, capacity_);
+        }
+        try
+        {
+            for (; size_ < size; ++size_)
+            {
+                std::allocator_traits<std::allocator<T>>::construct(alloc_, data_ + size_, value);
+            }
+        }
+        catch (...)
+        {
+            destroy_elements();
+            std::allocator_traits<std::allocator<T>>::deallocate(alloc_, data_, capacity_);
+            data_ = nullptr;
+            capacity_ = 0;
+            throw;
+        }
+    }
 
-    std::size_t size() const noexcept;
-    std::size_t capacity() const noexcept;
-    bool empty() const noexcept;
+    Vector(std::initializer_list<T> list)
+        : alloc_(), data_(nullptr), size_(0), capacity_(list.size())
+    {
+        if (capacity_ > 0)
+        {
+            data_ = std::allocator_traits<std::allocator<T>>::allocate(alloc_, capacity_);
+        }
+        try
+        {
+            for (const T& x : list)
+            {
+                std::allocator_traits<std::allocator<T>>::construct(alloc_, data_ + size_, x);
+                ++size_;
+            }
+        }
+        catch (...)
+        {
+            destroy_elements();
+            std::allocator_traits<std::allocator<T>>::deallocate(alloc_, data_, capacity_);
+            data_ = nullptr;
+            capacity_ = 0;
+            throw;
+        }
+    }
 
-    T get(std::size_t index) const;
-    void set(std::size_t index, const T& value);
+    Vector(const Vector& other)
+        : alloc_(other.alloc_), data_(nullptr), size_(0), capacity_(other.size_)
+    {
+        if (capacity_ > 0)
+        {
+            data_ = std::allocator_traits<std::allocator<T>>::allocate(alloc_, capacity_);
+        }
+        try
+        {
+            for (; size_ < other.size_; ++size_)
+            {
+                std::allocator_traits<std::allocator<T>>::construct(alloc_, data_ + size_, other.data_[size_]);
+            }
+        }
+        catch (...)
+        {
+            destroy_elements();
+            std::allocator_traits<std::allocator<T>>::deallocate(alloc_, data_, capacity_);
+            data_ = nullptr;
+            capacity_ = 0;
+            throw;
+        }
+    }
 
-    T& at(std::size_t index);
-    const T& at(std::size_t index) const;
-    T& operator[](std::size_t index);
-    const T& operator[](std::size_t index) const;
+    Vector(Vector&& other) noexcept
+        : alloc_(std::move(other.alloc_)),
+          data_(other.data_),
+          size_(other.size_),
+          capacity_(other.capacity_)
+    {
+        other.data_ = nullptr;
+        other.size_ = 0;
+        other.capacity_ = 0;
+    }
 
-    void reserve(std::size_t new_capacity);
-    void resize(std::size_t new_size, T value = T());
-    void push_back(const T& value);
-    void push_back(T&& value);
-    void pop_back();
-    void clear() noexcept;
-    void swap(Vector& other) noexcept;
-    void print() const;
+    Vector& operator=(const Vector& other)
+    {
+        if (this != &other)
+        {
+            Vector tmp(other);
+            swap(tmp);
+        }
+        return *this;
+    }
+
+    Vector& operator=(Vector&& other) noexcept
+    {
+        if (this != &other)
+        {
+            free_memory();
+            alloc_ = std::move(other.alloc_);
+            data_ = other.data_;
+            size_ = other.size_;
+            capacity_ = other.capacity_;
+            other.data_ = nullptr;
+            other.size_ = 0;
+            other.capacity_ = 0;
+        }
+        return *this;
+    }
+
+    ~Vector()
+    {
+        free_memory();
+    }
+
+    std::size_t size() const noexcept { return size_; }
+    std::size_t capacity() const noexcept { return capacity_; }
+    bool empty() const noexcept { return size_ == 0; }
+
+    T& at(std::size_t index)
+    {
+        if (index >= size_)
+            throw std::out_of_range("Vector::at: index >= size");
+        return data_[index];
+    }
+
+    const T& at(std::size_t index) const
+    {
+        if (index >= size_)
+            throw std::out_of_range("Vector::at: index >= size");
+        return data_[index];
+    }
+
+    T& operator[](std::size_t index) { return data_[index]; }
+    const T& operator[](std::size_t index) const { return data_[index]; }
+
+    T get(std::size_t index) const
+    {
+        if (index >= size_)
+            throw std::out_of_range("Vector::get: index >= size");
+        return data_[index];
+    }
+
+    void set(std::size_t index, const T& value)
+    {
+        if (index >= size_)
+            throw std::out_of_range("Vector::set: index >= size");
+        data_[index] = value;
+    }
+
+    void reserve(std::size_t new_capacity)
+    {
+        if (new_capacity <= capacity_)
+            return;
+
+        T* new_data = std::allocator_traits<std::allocator<T>>::allocate(alloc_, new_capacity);
+        std::size_t i = 0;
+        try
+        {
+            for (; i < size_; ++i)
+            {
+                std::allocator_traits<std::allocator<T>>::construct(alloc_, new_data + i, std::move_if_noexcept(data_[i]));
+            }
+        }
+        catch (...)
+        {
+            for (std::size_t j = i; j > 0; --j)
+            {
+                std::allocator_traits<std::allocator<T>>::destroy(alloc_, new_data + j - 1);
+            }
+            std::allocator_traits<std::allocator<T>>::deallocate(alloc_, new_data, new_capacity);
+            throw;
+        }
+
+        destroy_elements();
+        std::allocator_traits<std::allocator<T>>::deallocate(alloc_, data_, capacity_);
+        data_ = new_data;
+        capacity_ = new_capacity;
+    }
+
+    void resize(std::size_t new_size, T value = T())
+    {
+        if (new_size < size_)
+        {
+            for (std::size_t i = size_; i > new_size; --i)
+            {
+                std::allocator_traits<std::allocator<T>>::destroy(alloc_, data_ + i - 1);
+            }
+            size_ = new_size;
+            return;
+        }
+
+        if (new_size > capacity_)
+        {
+            reserve(new_size);
+        }
+
+        const std::size_t old_size = size_;
+        try
+        {
+            for (; size_ < new_size; ++size_)
+            {
+                std::allocator_traits<std::allocator<T>>::construct(alloc_, data_ + size_, value);
+            }
+        }
+        catch (...)
+        {
+            for (std::size_t i = size_; i > old_size; --i)
+            {
+                std::allocator_traits<std::allocator<T>>::destroy(alloc_, data_ + i - 1);
+            }
+            size_ = old_size;
+            throw;
+        }
+    }
+
+    void push_back(const T& value)
+    {
+        if (size_ == capacity_)
+        {
+            reserve(capacity_ == 0 ? 1 : capacity_ * 2);
+        }
+        std::allocator_traits<std::allocator<T>>::construct(alloc_, data_ + size_, value);
+        ++size_;
+    }
+
+    void push_back(T&& value)
+    {
+        if (size_ == capacity_)
+        {
+            reserve(capacity_ == 0 ? 1 : capacity_ * 2);
+        }
+        std::allocator_traits<std::allocator<T>>::construct(alloc_, data_ + size_, std::move(value));
+        ++size_;
+    }
+
+    void pop_back()
+    {
+        if (size_ == 0)
+            throw std::out_of_range("Vector::pop_back: empty vector");
+        --size_;
+        std::allocator_traits<std::allocator<T>>::destroy(alloc_, data_ + size_);
+    }
+
+    void clear() noexcept
+    {
+        destroy_elements();
+    }
+
+    void swap(Vector& other) noexcept
+    {
+        std::swap(alloc_, other.alloc_);
+        std::swap(data_, other.data_);
+        std::swap(size_, other.size_);
+        std::swap(capacity_, other.capacity_);
+    }
+
+    void print() const
+    {
+        for (std::size_t i = 0; i < size_; ++i)
+        {
+            std::cout << data_[i] << " ";
+        }
+        std::cout << "\n";
+    }
 
     T* begin() noexcept { return data(); }
     T* end() noexcept { return data() + size_; }
     const T* begin() const noexcept { return data(); }
     const T* end() const noexcept { return data() + size_; }
 };
-
-template <typename T>
-inline void Vector<T>::destroy_elements() noexcept
-{
-    std::destroy(data(), data() + size_);
-    size_ = 0;
-}
-
-template <typename T>
-inline Vector<T>::Vector() noexcept : base_(0), size_(0) {}
-
-template <typename T>
-inline Vector<T>::Vector(std::size_t size, const T& value)
-    : base_(size), size_(0)
-{
-    try
-    {
-        for (; size_ < size; ++size_)
-        {
-            ::new (static_cast<void*>(data() + size_)) T(value);
-        }
-    }
-    catch (...)
-    {
-        destroy_elements();
-        throw;
-    }
-}
-
-template <typename T>
-inline Vector<T>::Vector(std::initializer_list<T> list)
-    : base_(list.size()), size_(0)
-{
-    try
-    {
-        for (const T& x : list)
-        {
-            ::new (static_cast<void*>(data() + size_)) T(x);
-            ++size_;
-        }
-    }
-    catch (...)
-    {
-        destroy_elements();
-        throw;
-    }
-}
-
-template <typename T>
-inline Vector<T>::Vector(const Vector& other)
-    : base_(other.size_), size_(0)
-{
-    try
-    {
-        for (; size_ < other.size_; ++size_)
-        {
-            ::new (static_cast<void*>(data() + size_)) T(other.data()[size_]);
-        }
-    }
-    catch (...)
-    {
-        destroy_elements();
-        throw;
-    }
-}
-
-template <typename T>
-inline Vector<T>::Vector(Vector&& other) noexcept : base_(0), size_(0)
-{
-    swap(other);
-}
-
-template <typename T>
-inline Vector<T>& Vector<T>::operator=(const Vector& other)
-{
-    if (this != &other)
-    {
-        Vector tmp(other);
-        swap(tmp);
-    }
-    return *this;
-}
-
-template <typename T>
-inline Vector<T>& Vector<T>::operator=(Vector&& other) noexcept
-{
-    if (this != &other)
-    {
-        Vector tmp(std::move(other));
-        swap(tmp);
-    }
-    return *this;
-}
-
-template <typename T>
-inline Vector<T>::~Vector()
-{
-    destroy_elements();
-}
-
-template <typename T>
-inline std::size_t Vector<T>::size() const noexcept
-{
-    return size_;
-}
-
-template <typename T>
-inline std::size_t Vector<T>::capacity() const noexcept
-{
-    return base_.capacity_;
-}
-
-template <typename T>
-inline bool Vector<T>::empty() const noexcept
-{
-    return size_ == 0;
-}
-
-template <typename T>
-inline T& Vector<T>::at(std::size_t index)
-{
-    if (index >= size_)
-    {
-        throw std::out_of_range("Vector::at: index >= size");
-    }
-    return data()[index];
-}
-
-template <typename T>
-inline const T& Vector<T>::at(std::size_t index) const
-{
-    if (index >= size_)
-    {
-        throw std::out_of_range("Vector::at: index >= size");
-    }
-    return data()[index];
-}
-
-template <typename T>
-inline T& Vector<T>::operator[](std::size_t index)
-{
-    return data()[index];
-}
-
-template <typename T>
-inline const T& Vector<T>::operator[](std::size_t index) const
-{
-    return data()[index];
-}
-
-template <typename T>
-inline void Vector<T>::reserve(std::size_t new_capacity)
-{
-    if (new_capacity <= capacity())
-    {
-        return;
-    }
-
-    VectorBase<T> new_base(new_capacity);
-    std::size_t i = 0;
-    try
-    {
-        for (; i < size_; ++i)
-        {
-
-            ::new (static_cast<void*>(new_base.data_ + i))
-                T(std::move_if_noexcept(data()[i]));
-        }
-    }
-    catch (...)
-    {
-        std::destroy(new_base.data_, new_base.data_ + i);
-        throw;
-    }
-
-    std::destroy(data(), data() + size_);
-    base_.swap(new_base);
-}
-
-template <typename T>
-inline void Vector<T>::resize(std::size_t new_size, T value)
-{
-    if (new_size < size_)
-    {
-        std::destroy(data() + new_size, data() + size_);
-        size_ = new_size;
-        return;
-    }
-
-    if (new_size > capacity())
-    {
-        reserve(new_size);
-    }
-
-    const std::size_t old_size = size_;
-    try
-    {
-        for (; size_ < new_size; ++size_)
-        {
-            ::new (static_cast<void*>(data() + size_)) T(value);
-        }
-    }
-    catch (...)
-    {
-        std::destroy(data() + old_size, data() + size_);
-        size_ = old_size;
-        throw;
-    }
-}
-
-template <typename T>
-inline void Vector<T>::push_back(T&& value)
-{
-    if (size_ == capacity())
-    {
-        reserve(capacity() == 0 ? 1 : capacity() * 2);
-    }
-    ::new (static_cast<void*>(data() + size_)) T(std::move(value));
-    ++size_;
-}
-
-template <typename T>
-inline void Vector<T>::push_back(const T& value)
-{
-
-    T tmp(value);
-    push_back(std::move(tmp));
-}
-
-template <typename T>
-inline void Vector<T>::pop_back()
-{
-    if (size_ == 0)
-    {
-        throw std::out_of_range("Vector::pop_back: empty vector");
-    }
-    std::destroy_at(data() + size_ - 1);
-    --size_;
-}
-
-template <typename T>
-inline void Vector<T>::clear() noexcept
-{
-    destroy_elements();
-}
-
-template <typename T>
-inline void Vector<T>::swap(Vector& other) noexcept
-{
-    base_.swap(other.base_);
-    std::swap(size_, other.size_);
-}
-
-template <typename T>
-inline T Vector<T>::get(std::size_t index) const
-{
-    if (index >= size_)
-    {
-        throw std::out_of_range("Vector::get: index >= size");
-    }
-    return data()[index];
-}
-
-template <typename T>
-inline void Vector<T>::set(std::size_t index, const T& value)
-{
-    if (index >= size_)
-    {
-        throw std::out_of_range("Vector::set: index >= size");
-    }
-    data()[index] = value;
-}
-
-template <typename T>
-inline void Vector<T>::print() const
-{
-    for (std::size_t i = 0; i < size_; ++i)
-    {
-        std::cout << data()[i] << " ";
-    }
-    std::cout << "\n";
-}
